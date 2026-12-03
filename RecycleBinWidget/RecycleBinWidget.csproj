@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RootNamespace>RecycleBinWidget</RootNamespace>
+    <AssemblyName>RecycleBinWidget</AssemblyName>
+    <Product>Виджет корзины</Product>
+    <Description>Анимированный виджет корзины Windows</Description>
+    <Version>1.3.0</Version>
+    <ApplicationIcon>..\installer\assets\icon.ico</ApplicationIcon>
+    <!-- Из локализованных ресурсов WinForms/WebView2 берём только русские: меньше файлов в установщике. -->
+    <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
+    <!-- Пакет WebView2 ссылается и на WPF-сборку, которая WinForms-приложению не нужна: конфликт WindowsBase безвреден. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Сама корзина с анимациями: один и тот же файл открывается и в браузере (демо), и в виджете. -->
+    <Content Include="..\trash-widget\index.html" Link="web\index.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+</Project>

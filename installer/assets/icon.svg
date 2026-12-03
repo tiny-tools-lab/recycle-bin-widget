@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Иконка виджета: стеклянная корзина с синей крышкой и довольной мордочкой (как в самом виджете). -->
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d9ecf8"/>
+      <stop offset="1" stop-color="#b9d8ee"/>
+    </linearGradient>
+    <clipPath id="body">
+      <path d="M44 74 H212 L196 226 Q195 238 183 238 H73 Q61 238 60 226 Z"/>
+    </clipPath>
+  </defs>
+
+  <path d="M44 74 H212 L196 226 Q195 238 183 238 H73 Q61 238 60 226 Z" fill="url(#glass)" stroke="#2a2724" stroke-width="10" stroke-linejoin="round"/>
+  <g clip-path="url(#body)" stroke="#2a2724" stroke-opacity=".18" stroke-width="8" stroke-linecap="round">
+    <line x1="88" y1="92" x2="94" y2="226"/>
+    <line x1="168" y1="92" x2="162" y2="226"/>
+  </g>
+  <path d="M60 94 L70 210" stroke="#fff" stroke-opacity=".7" stroke-width="9" stroke-linecap="round" fill="none"/>
+
+  <circle cx="128" cy="160" r="44" fill="#fffaf2" stroke="#2a2724" stroke-width="7"/>
+  <path d="M106 158 q8 -12 16 0 M134 158 q8 -12 16 0" fill="none" stroke="#24211d" stroke-width="7" stroke-linecap="round"/>
+  <path d="M110 170 Q128 194 146 170 Z" fill="#24211d" stroke="#24211d" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="99" cy="172" r="7" fill="#ff8fa3" opacity=".8"/>
+  <circle cx="157" cy="172" r="7" fill="#ff8fa3" opacity=".8"/>
+
+  <path d="M104 44 v-12 q0 -12 12 -12 h24 q12 0 12 12 v12" fill="none" stroke="#2a2724" stroke-width="10" stroke-linecap="round"/>
+  <rect x="26" y="44" width="204" height="30" rx="15" fill="#4e9ad6" stroke="#2a2724" stroke-width="10"/>
+  <rect x="44" y="52" width="70" height="8" rx="4" fill="#fff" fill-opacity=".45"/>
+</svg>

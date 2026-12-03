@@ -1,0 +1,1766 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Очистка корзины</title>
+<script>
+  // Внутри приложения (WebView2) включаем компактный режим виджета до первой отрисовки.
+  if (window.chrome && window.chrome.webview) document.documentElement.classList.add('widget');
+</script>
+<style>
+  :root {
+    --page: #efe9df;
+    --card: #fffaf2;
+    --ink: #24211d;
+    --muted: #7a7266;
+    --line: #ddd3c2;
+    --danger: #e5484d;
+    --danger-ink: #fff;
+    --danger-soft: #fbe1df;
+    --glass: rgba(110, 170, 210, .30);
+    --edge: #2a2724;
+    --rib: rgba(42, 39, 36, .16);
+    --lid: #4e9ad6;
+    --cheek: #ff8fa3;
+    --heap: #d3ad74;
+    --heap-2: #a87c47;
+    --heap-3: #fff6e4;
+    --heap-4: #8cc063;
+    --flake: #a9c9e6;
+    --snow: #fff;
+    --snow-edge: #b9d3e8;
+    --shadow: 0 1px 0 rgba(0,0,0,.04), 0 18px 50px -18px rgba(70, 45, 10, .35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #141619;
+      --card: #1e2125;
+      --ink: #f1ede6;
+      --muted: #9a948a;
+      --line: #363a41;
+      --danger: #ff5d61;
+      --danger-soft: #3b2124;
+      --glass: rgba(110, 170, 210, .20);
+      --edge: #e9e4da;
+      --rib: rgba(233, 228, 218, .14);
+      --lid: #4b93cf;
+      --heap: #75603f;
+      --heap-2: #9a7d52;
+      --heap-3: #c9b48c;
+      --heap-4: #6b9249;
+      --flake: rgba(255, 255, 255, .85);
+      --snow: #f3f7fb;
+      --snow-edge: rgba(0, 0, 0, .25);
+      --shadow: 0 18px 50px -18px rgba(0,0,0,.7);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: var(--page);
+    color: var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  }
+
+  .card {
+    width: min(100%, 380px);
+    background: var(--card);
+    border-radius: 26px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+  header { display: flex; align-items: center; gap: 6px; }
+  header .title { flex: 1; min-width: 0; margin-right: 4px; }
+  h1 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.01em; }
+  #meta { margin: 2px 0 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    min-width: 30px; height: 30px; padding: 0 9px;
+    display: grid; place-items: center;
+    border-radius: 999px;
+    background: var(--danger); color: var(--danger-ink);
+    font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums;
+    transition: background .3s;
+  }
+  .badge.zero { background: var(--line); color: var(--muted); }
+  /* счётчик и строка «N объектов · X ГБ» открывают список всего содержимого */
+  button.badge { border: 0; font-family: inherit; cursor: pointer; transition: background .3s, transform .15s, filter .15s; }
+  button.badge:hover { filter: brightness(1.1); transform: scale(1.08); }
+  button.badge:focus-visible, #meta:focus-visible { outline: 3px solid var(--lid); outline-offset: 2px; }
+  button#meta { display: block; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); text-align: left; cursor: pointer; }
+  button#meta:hover { color: var(--ink); text-decoration: underline dotted; text-underline-offset: 3px; }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font: inherit; font-size: 16px; display: grid; place-items: center;
+  }
+  .icon-btn:hover { background: var(--line); color: var(--ink); }
+  .only-widget { display: none; }
+
+  /* --- сцена --- */
+  .stage-wrap { position: relative; width: 100%; height: 390px; margin: 6px 0 10px; }
+  .stage {
+    position: absolute; top: 0; left: 50%;
+    width: 320px; height: 390px;
+    transform-origin: top center;
+    transform: translateX(-50%);
+  }
+  .tremble, .can { position: absolute; inset: 0; }
+  .can { transform-origin: 50% 80%; }
+  .pile { position: absolute; left: 96px; top: 192px; width: 128px; height: 176px; }
+  .item {
+    position: absolute; width: 40px; height: 40px;
+    display: grid; place-items: center;
+    font-size: 28px; line-height: 1;
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    transform: rotate(var(--r));
+    transition: left .45s, top .45s, transform .45s;
+    z-index: 1;
+    cursor: pointer;
+    user-select: none;
+    filter: drop-shadow(0 2px 1px rgba(0,0,0,.2));
+  }
+  .item.flying { z-index: 3; }
+  .can svg {
+    position: absolute; left: 0; top: 0; width: 320px; height: 390px;
+    z-index: 2; overflow: visible; pointer-events: none;
+  }
+  .body { fill: var(--glass); stroke: var(--edge); stroke-width: 3; stroke-linejoin: round; }
+  .ribs line { stroke: var(--rib); stroke-width: 3; stroke-linecap: round; }
+  .shine { stroke: rgba(255,255,255,.55); stroke-width: 5; stroke-linecap: round; fill: none; }
+  .rim, .lid-plate { fill: var(--lid); stroke: var(--edge); stroke-width: 3; }
+  .handle { fill: none; stroke: var(--edge); stroke-width: 5; stroke-linecap: round; }
+  .sticker { fill: var(--card); fill-opacity: .35; stroke: var(--edge); stroke-opacity: .5; stroke-width: 2.5; }
+  .face .s { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .face .f { fill: var(--ink); }
+
+  /* крышка: открывается на петле справа */
+  #lid {
+    transform-box: fill-box; transform-origin: 100% 100%;
+    transition: transform .3s cubic-bezier(.55, 0, 1, .45);
+  }
+  #lid.open {
+    transform: rotate(95deg);
+    transition: transform .5s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .lid-inner { transform-box: fill-box; transform-origin: 50% 100%; }
+  .can.is-holding .lid-inner { animation: rattle .08s linear infinite alternate; }
+  @keyframes rattle {
+    from { transform: translateY(0) rotate(-1.5deg); }
+    to   { transform: translateY(-3px) rotate(1.5deg); }
+  }
+
+  /* мордочка */
+  .face > g { opacity: 0; transition: opacity .2s; }
+  .can.is-full .f-full, .can.is-empty .f-happy { opacity: 1; }
+  .can.is-holding .f-full, .can.is-holding .f-happy { opacity: 0; }
+  .can.is-holding .f-scared { opacity: 1; }
+  .sweat { fill: #7cc4ff; transform-box: fill-box; animation: sweat 1.8s ease-in infinite; }
+  @keyframes sweat {
+    0% { transform: translateY(-2px); opacity: 0; }
+    20% { opacity: 1; }
+    100% { transform: translateY(10px); opacity: 0; }
+  }
+  .eyes { transform-box: fill-box; transform-origin: center; animation: blink 4s infinite; }
+  @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+
+  /* перетаскивание файлов: корзина открывает крышку и рот */
+  .stage-wrap::before {
+    content: ''; position: absolute; inset: -4px; z-index: 0;
+    border: 2.5px dashed var(--lid); border-radius: 20px;
+    background: color-mix(in srgb, var(--lid) 8%, transparent);
+    opacity: 0; transform: scale(.97);
+    transition: opacity .2s, transform .25s cubic-bezier(.34, 1.56, .64, 1);
+    pointer-events: none;
+  }
+  .stage-wrap.drop-over::before { opacity: 1; transform: scale(1); }
+  .can.is-hungry #lid {
+    transform: rotate(95deg);
+    transition: transform .5s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .can.is-hungry { animation: hungry .55s ease-in-out infinite alternate; }
+  @keyframes hungry {
+    from { transform: translateY(0) scale(1); }
+    to   { transform: translateY(-5px) scale(1.03, .98); }
+  }
+  .can.is-hungry .face > g { opacity: 0; }
+  .can.is-hungry .face > .f-hungry { opacity: 1; }
+  /* большая корзина очищается долго: всё это время корзина трясётся и вытряхивает мусор */
+  .can.is-shaking { animation: shake-out .46s ease-in-out infinite alternate; }
+  @keyframes shake-out { from { rotate: -5deg; translate: -3px 0; } to { rotate: 5deg; translate: 3px -4px; } }
+  .can.is-shaking .face > g { opacity: 0; }
+  .can.is-shaking .face > .f-scared { opacity: 1; }
+
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+
+  .toast {
+    position: absolute; top: 18px; left: 50%; z-index: 6;
+    padding: 9px 16px; border-radius: 999px;
+    background: var(--ink); color: var(--card);
+    font-weight: 700; font-size: 14px; white-space: nowrap;
+    opacity: 0; transform: translate(-50%, -10px) scale(.9);
+    transition: opacity .25s, transform .35s cubic-bezier(.34, 1.56, .64, 1);
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+  /* подсказка над мусором */
+  .tip {
+    position: absolute; left: 0; top: 0; z-index: 10;
+    max-width: 230px; padding: 7px 11px 8px; border-radius: 12px;
+    background: var(--ink); color: var(--card);
+    font-size: 12.5px; line-height: 1.3;
+    box-shadow: 0 10px 24px -10px rgba(0,0,0,.45);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(calc(-100% - 4px)) scale(.92);
+    transform-origin: var(--ax, 50%) 100%;
+    transition: opacity .15s, transform .2s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .tip.show { opacity: 1; transform: translateY(calc(-100% - 10px)) scale(1); }
+  .tip::after {
+    content: ''; position: absolute; left: var(--ax, 50%); bottom: -4px;
+    width: 10px; height: 10px; margin-left: -5px;
+    background: inherit; border-radius: 2px; transform: rotate(45deg);
+  }
+  .tip .n { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tip .s { display: block; margin-top: 1px; font-size: 11.5px; opacity: .65; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tip .s:empty, .tip .f:empty { display: none; }
+  .tip .f { display: block; margin-top: 1px; font-size: 11.5px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* меню мусора: восстановить, открыть папку, удалить навсегда */
+  .menu {
+    position: absolute; left: 0; top: 0; z-index: 11;
+    width: 214px; padding: 5px; border-radius: 14px;
+    background: var(--card); color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: 0 16px 36px -12px rgba(0,0,0,.45);
+    transform-origin: var(--ax, 50%) 100%;
+    animation: menu-in .2s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  @keyframes menu-in { from { opacity: 0; transform: translateY(6px) scale(.9); } }
+  .menu-head {
+    padding: 5px 9px 7px; margin-bottom: 3px; border-bottom: 1px solid var(--line);
+    font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .menu button {
+    display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px;
+    background: transparent; color: inherit; text-align: left;
+    font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background .15s, color .15s;
+  }
+  .menu button:hover, .menu button:focus-visible { background: var(--line); outline: none; }
+  .menu button.danger { color: var(--danger); }
+  .menu button.danger.armed { background: var(--danger); color: var(--danger-ink); }
+
+  /* «Вернуть» после броска файлов в корзину */
+  .undo {
+    position: absolute; left: 50%; bottom: 0; z-index: 7;
+    padding: 8px 15px 9px; border: 0; border-radius: 999px; overflow: hidden;
+    background: var(--ink); color: var(--card);
+    font: inherit; font-size: 13.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
+    box-shadow: 0 10px 24px -10px rgba(0,0,0,.5);
+    transform: translateX(-50%);
+    animation: undo-in .35s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .undo:hover { filter: brightness(1.15); }
+  .undo:focus-visible { outline: 3px solid var(--lid); outline-offset: 2px; }
+  .undo kbd { margin-left: 4px; font: inherit; font-size: 11px; font-weight: 600; opacity: .55; }
+  .undo::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: var(--lid); transform-origin: left;
+    animation: undo-time var(--undo-ms, 8s) linear forwards;
+  }
+  @keyframes undo-in { from { opacity: 0; transform: translate(-50%, 14px) scale(.9); } }
+  @keyframes undo-time { to { transform: scaleX(0); } }
+
+  /* всё содержимое корзины списком — открывается по клику на счётчик */
+  .list {
+    position: absolute; inset: 0; z-index: 12;
+    display: flex; flex-direction: column;
+    background: var(--card); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: 0 16px 36px -16px rgba(0,0,0,.35);
+    overflow: hidden;
+    animation: list-in .25s cubic-bezier(.34, 1.3, .64, 1);
+  }
+  @keyframes list-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+  .list-head { display: flex; align-items: center; gap: 8px; padding: 9px 6px 7px 14px; }
+  .list-head b { font-size: 15px; font-weight: 800; white-space: nowrap; }
+  .list-sum { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-tools { display: flex; gap: 6px; padding: 0 10px 8px; }
+  .list-find {
+    flex: 1; min-width: 0; height: 30px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--page); color: var(--ink); font: inherit; font-size: 13px;
+  }
+  .list-find::placeholder { color: var(--muted); }
+  .list-find:focus { outline: 2px solid var(--lid); outline-offset: -1px; }
+  .chip {
+    height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 10px;
+    background: transparent; color: var(--muted);
+    font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  }
+  .chip:hover { color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
+  .chip:focus-visible { outline: 2px solid var(--lid); outline-offset: 1px; }
+  .list-body {
+    flex: 1; min-height: 0; margin: 0; padding: 0 6px 6px; list-style: none;
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  }
+  .row {
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+    padding: 5px 4px 5px 6px; border-radius: 12px;
+  }
+  .row:hover, .row:focus-within { background: var(--page); }
+  .row .e { font-size: 21px; text-align: center; }
+  .row .nm { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .sub { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .acts { display: flex; gap: 1px; }
+  .row .acts button {
+    height: 30px; min-width: 30px; padding: 0 5px; border: 0; border-radius: 9px;
+    background: transparent; color: var(--ink); cursor: pointer;
+    font: inherit; font-size: 15px; opacity: .5;
+    transition: opacity .15s, background .15s;
+  }
+  .row:hover .acts button, .row .acts button:focus-visible { opacity: 1; }
+  .row .acts button:hover { background: var(--line); }
+  .row .acts button:focus-visible { outline: 2px solid var(--lid); outline-offset: -2px; }
+  .row .acts button.armed { opacity: 1; padding: 0 9px; background: var(--danger); color: var(--danger-ink); font-size: 12px; font-weight: 800; }
+  .row.going { pointer-events: none; opacity: .6; }
+  .list-empty { padding: 34px 12px; text-align: center; font-size: 13.5px; color: var(--muted); }
+  .list-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+  .list-foot span { flex: 1; min-width: 0; }
+  .list-foot .chip { height: 26px; font-size: 12px; }
+
+  /* наполнение: чем больше гигабайт, тем выше гора мусора за стеклом */
+  .can svg.heap-svg { z-index: 0; }
+  .heap {
+    transform: translateY(calc((1 - var(--lvl, 0)) * 180px));
+    transition: transform .9s cubic-bezier(.3, .7, .4, 1);
+  }
+  .spill { opacity: 0; transition: opacity .3s; }
+  .can.is-stuffed .spill { opacity: 1; }
+  .can.is-stuffed:not(.is-holding) #lid:not(.open) .lid-inner {
+    transform-origin: 100% 100%;
+    animation: puff 2.8s ease-in-out infinite;
+  }
+  @keyframes puff {
+    0%, 62%, 100% { transform: translateY(-4px) rotate(4deg); }
+    72% { transform: translateY(-10px) rotate(8deg); }
+    82% { transform: translateY(-3px) rotate(3deg); }
+  }
+
+  /* сезонное оформление */
+  .deco { display: none; }
+  html.s-winter .deco-snow, html.s-ny .deco-ny, html.s-spring .deco-spring,
+  html.s-summer .deco-summer, html.s-autumn .deco-autumn { display: inline; }
+  .emoji { font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+  .snow { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 1.5; stroke-linejoin: round; }
+  .deco-ny .bulb { animation: twinkle 1.4s ease-in-out infinite alternate; }
+  .deco-ny .bulb:nth-of-type(2n) { animation-delay: -.7s; }
+  .deco-ny .bulb:nth-of-type(3n) { animation-duration: 1.9s; }
+  @keyframes twinkle { from { opacity: .3; } to { opacity: 1; } }
+  .sway { transform-box: fill-box; transform-origin: 50% 100%; animation: sway 3.2s ease-in-out infinite alternate; }
+  @keyframes sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+  .weather { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .weather i {
+    position: absolute; top: -24px; left: var(--x);
+    font-style: normal; line-height: 1; opacity: 0;
+    animation: fall var(--d) linear var(--delay) infinite;
+  }
+  .weather .flake { width: var(--s); height: var(--s); border-radius: 50%; background: var(--flake); }
+  .weather .leaf { font-size: var(--s); }
+  @keyframes fall {
+    0% { transform: translate(0, 0) rotate(0); opacity: 0; }
+    8% { opacity: var(--o, .9); }
+    25% { transform: translate(var(--sway), 105px) rotate(90deg); }
+    50% { transform: translate(0, 210px) rotate(180deg); }
+    75% { transform: translate(calc(var(--sway) * -1), 315px) rotate(270deg); }
+    90% { opacity: var(--o, .9); }
+    100% { transform: translate(0, 425px) rotate(360deg); opacity: 0; }
+  }
+
+  /* --- кнопки --- */
+  .btn {
+    width: 100%; height: 54px; border-radius: 16px;
+    font: inherit; font-size: 15px; font-weight: 700;
+    cursor: pointer;
+  }
+  .hold {
+    position: relative; overflow: hidden; border: 0;
+    background: var(--danger-soft); color: var(--danger);
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    transition: transform .1s;
+  }
+  .hold:active { transform: scale(.985); }
+  .hold .fill {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    background: var(--danger); color: var(--danger-ink);
+    clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0);
+    pointer-events: none;
+  }
+  .hold:focus-visible, .ghost:focus-visible { outline: 3px solid var(--danger); outline-offset: 3px; }
+  .ghost {
+    background: transparent; color: var(--ink);
+    border: 2px dashed var(--line);
+    transition: border-color .2s, transform .1s;
+  }
+  .ghost:hover { border-color: var(--muted); }
+  .ghost:active { transform: scale(.985); }
+  .btn:disabled { cursor: default; }
+  .hint {
+    margin: 10px 0 0; min-height: 1.4em; text-align: center; font-size: 12.5px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* --- режим виджета внутри приложения --- */
+  html.widget body { min-height: 0; display: block; padding: 0; background: var(--card); overflow: hidden; user-select: none; }
+  html.widget .card { width: 100%; border-radius: 0; box-shadow: none; padding: 14px 16px 12px; }
+  html.widget .stage-wrap { margin: 2px 0 8px; }
+  html.widget .hint { margin-top: 8px; }
+  html.widget .only-widget { display: grid; }
+  html.widget .card { cursor: default; }
+
+  @media (max-width: 380px) { .card { padding: 16px; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="card">
+  <header>
+    <div class="title">
+      <h1>Корзина</h1>
+      <button type="button" id="meta" aria-controls="list" aria-expanded="false" title="Показать всё, что лежит в корзине">…</button>
+    </div>
+    <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Звук" title="Звук">🔊</button>
+    <button type="button" class="badge" id="badge" aria-controls="list" aria-expanded="false" aria-label="Показать всё содержимое корзины" title="Показать всё, что лежит в корзине">0</button>
+    <button class="icon-btn only-widget" id="hideBtn" type="button" aria-label="Скрыть в трей" title="Скрыть в трей">✕</button>
+  </header>
+
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage" id="stage">
+      <div class="weather" id="weather" aria-hidden="true"></div>
+      <div class="tremble" id="tremble">
+        <div class="can is-empty" id="can">
+          <!-- гора мусора за стеклом: высота зависит от того, сколько гигабайт в корзине -->
+          <svg class="heap-svg" viewBox="0 -70 320 390" aria-hidden="true">
+            <g clip-path="url(#bodyClip)">
+              <g class="heap">
+                <path fill="var(--heap)" stroke="var(--heap-2)" stroke-width="2.5" stroke-linejoin="round" d="M70 128 Q86 116 102 124 T134 122 T166 125 T198 120 T230 125 T256 122 V320 H70 Z"/>
+                <rect x="96" y="134" width="22" height="14" rx="3" fill="var(--heap-3)" transform="rotate(-14 107 141)"/>
+                <circle cx="150" cy="141" r="8" fill="var(--heap-2)"/>
+                <rect x="176" y="130" width="26" height="10" rx="3" fill="var(--heap-4)" transform="rotate(18 189 135)"/>
+                <path d="M208 152 l14 -6 l4 12 l-14 4 z" fill="var(--heap-3)"/>
+                <rect x="120" y="168" width="18" height="18" rx="4" fill="var(--heap-2)" transform="rotate(30 129 177)"/>
+                <circle cx="104" cy="196" r="7" fill="var(--heap-3)"/>
+                <rect x="186" y="186" width="24" height="12" rx="3" fill="var(--heap-2)" transform="rotate(-20 198 192)"/>
+                <rect x="146" y="214" width="22" height="12" rx="3" fill="var(--heap-4)" transform="rotate(10 157 220)"/>
+                <circle cx="200" cy="236" r="9" fill="var(--heap-3)"/>
+                <rect x="108" y="244" width="20" height="14" rx="3" fill="var(--heap-2)" transform="rotate(-8 118 251)"/>
+                <circle cx="170" cy="272" r="6" fill="var(--heap-2)"/>
+              </g>
+            </g>
+          </svg>
+          <div class="pile" id="pile"></div>
+          <svg viewBox="0 -70 320 390" aria-hidden="true">
+            <defs>
+              <clipPath id="bodyClip">
+                <path d="M80 116 H240 L225 292 Q224 302 214 302 H106 Q96 302 95 292 Z"/>
+              </clipPath>
+            </defs>
+            <ellipse cx="160" cy="310" rx="82" ry="8" fill="rgba(0,0,0,.13)"/>
+            <path class="body" d="M80 116 H240 L225 292 Q224 302 214 302 H106 Q96 302 95 292 Z"/>
+            <g class="ribs" clip-path="url(#bodyClip)">
+              <line x1="112" y1="128" x2="118" y2="290"/>
+              <line x1="136" y1="128" x2="139" y2="290"/>
+              <line x1="184" y1="128" x2="181" y2="290"/>
+              <line x1="208" y1="128" x2="202" y2="290"/>
+            </g>
+            <path class="shine" d="M91 132 L102 270"/>
+
+            <!-- гирлянда под Новый год -->
+            <g class="deco deco-ny">
+              <path d="M82 124 Q121 146 160 128 Q199 146 238 124" fill="none" stroke="#2f6b3a" stroke-width="2" stroke-linecap="round"/>
+              <circle class="bulb" cx="101.5" cy="136.5" r="4.5" fill="#ff5d61"/>
+              <circle class="bulb" cx="121" cy="140" r="4.5" fill="#ffd166"/>
+              <circle class="bulb" cx="140.5" cy="138.5" r="4.5" fill="#06d6a0"/>
+              <circle class="bulb" cx="179.5" cy="138.5" r="4.5" fill="#4cc9f0"/>
+              <circle class="bulb" cx="199" cy="140" r="4.5" fill="#b388ff"/>
+              <circle class="bulb" cx="218.5" cy="136.5" r="4.5" fill="#ff9f1c"/>
+            </g>
+
+            <!-- корзина набита: мусор торчит из-под крышки -->
+            <g class="spill">
+              <path d="M90 114 L93 70 L109 64 L118 112 Z" fill="var(--snow)" stroke="var(--edge)" stroke-width="2" stroke-linejoin="round" transform="rotate(-12 104 90)"/>
+              <path d="M97 78 h11 M97 85 h12" stroke="var(--rib)" stroke-width="2" stroke-linecap="round" transform="rotate(-12 104 90)"/>
+              <path d="M192 112 q2 -30 18 -34 q15 3 12 34 z" fill="var(--heap-3)" stroke="var(--edge)" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M200 92 l8 4 l6 -6" fill="none" stroke="var(--edge)" stroke-width="1.5" stroke-opacity=".5" stroke-linecap="round"/>
+              <path d="M236 108 q16 5 14 23 q-1 8 -6 11 q2 -15 -11 -25 z" fill="#ffd166" stroke="var(--edge)" stroke-width="2" stroke-linejoin="round"/>
+            </g>
+
+            <!-- полупрозрачная наклейка с мордочкой: мусор за ней видно, курсор она не перехватывает -->
+            <g>
+            <circle class="sticker" cx="160" cy="208" r="30"/>
+            <g class="face">
+              <g class="f-full">
+                <path class="s" d="M147 198 l6 4 l-6 4 M173 198 l-6 4 l6 4"/>
+                <path class="s" d="M148 218 q3 -4 6 0 t6 0 t6 0 t6 0"/>
+                <path class="sweat" d="M191 186 q-5 7 0 10 q5 -3 0 -10 z"/>
+              </g>
+              <g class="f-scared">
+                <circle class="f" cx="151" cy="203" r="3.4"/>
+                <circle class="f" cx="169" cy="203" r="3.4"/>
+                <path class="s" d="M145 195 l9 -2 M175 195 l-9 -2"/>
+                <ellipse class="s" cx="160" cy="219" rx="4" ry="5"/>
+              </g>
+              <g class="f-hungry">
+                <path class="s" d="M145 203 q5 -8 10 0 M165 203 q5 -8 10 0"/>
+                <ellipse class="f" cx="160" cy="219" rx="7" ry="8"/>
+              </g>
+              <g class="f-happy">
+                <g class="eyes">
+                  <path class="s" d="M146 205 q5 -8 10 0 M164 205 q5 -8 10 0"/>
+                </g>
+                <path class="f" d="M149 212 Q160 227 171 212 Z"/>
+                <circle cx="143" cy="213" r="4.5" fill="var(--cheek)" opacity=".7"/>
+                <circle cx="177" cy="213" r="4.5" fill="var(--cheek)" opacity=".7"/>
+              </g>
+            </g>
+            </g>
+
+            <rect class="rim" x="72" y="106" width="176" height="14" rx="7"/>
+            <g id="lid">
+              <g class="lid-inner">
+                <path class="handle" d="M140 91 v-8 q0 -7 7 -7 h26 q7 0 7 7 v8"/>
+                <rect class="lid-plate" x="66" y="90" width="188" height="16" rx="8"/>
+                <rect x="78" y="94" width="56" height="4" rx="2" fill="rgba(255,255,255,.4)"/>
+                <!-- сезонное: снежная шапка, тюльпан, арбуз, кленовый лист -->
+                <g class="deco deco-snow">
+                  <path class="snow" d="M64 99 Q60 86 76 87 Q84 80 97 84 Q108 78 120 84 Q130 80 141 86 L179 86 Q190 79 203 84 Q216 79 229 85 Q244 81 251 89 Q259 93 256 100 Q250 96 245 100 Q241 107 236 99 Q226 95 214 98 Q198 94 184 98 L136 98 Q122 94 108 99 Q101 107 95 99 Q82 95 72 100 Q66 103 64 99 Z"/>
+                  <path class="snow" d="M141 78 Q141 70 149 71 Q160 67 171 71 Q179 70 179 78 Q173 75 166 77 L152 77 Q146 75 141 78 Z"/>
+                </g>
+                <text class="deco deco-spring emoji sway" x="186" y="93" font-size="30">🌷</text>
+                <text class="deco deco-summer emoji" x="80" y="95" font-size="28" transform="rotate(-10 96 86)">🍉</text>
+                <text class="deco deco-autumn emoji" x="194" y="108" font-size="26" transform="rotate(-18 207 98)">🍁</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <canvas id="fx"></canvas>
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+    <div class="tip" id="tip" role="tooltip"><span class="n"></span><span class="s"></span><span class="f"></span></div>
+    <div class="menu" id="menu" role="menu" hidden>
+      <div class="menu-head"></div>
+      <button type="button" role="menuitem" data-act="restore">↩️ Восстановить</button>
+      <button type="button" role="menuitem" data-act="reveal">📂 Открыть папку</button>
+      <button type="button" role="menuitem" data-act="purge" class="danger">🔥 Удалить навсегда</button>
+    </div>
+    <button class="undo" id="undoBtn" type="button" hidden>↩️ <span class="t">Вернуть</span><kbd>Ctrl+Z</kbd></button>
+    <div class="list" id="list" role="dialog" aria-label="Всё содержимое корзины" hidden>
+      <div class="list-head">
+        <b>В корзине</b><span class="list-sum"></span>
+        <button class="icon-btn" type="button" data-act="close" aria-label="Закрыть список" title="Закрыть (Esc)">✕</button>
+      </div>
+      <div class="list-tools">
+        <input class="list-find" type="search" placeholder="Найти по имени…" aria-label="Найти по имени" autocomplete="off" spellcheck="false">
+        <button class="chip" type="button" data-sort="new" aria-pressed="true">Новые</button>
+        <button class="chip" type="button" data-sort="big" aria-pressed="false">Большие</button>
+      </div>
+      <ul class="list-body"></ul>
+      <div class="list-foot" hidden><span></span><button class="chip" type="button" data-act="open-bin">Открыть в Проводнике</button></div>
+    </div>
+  </div>
+
+  <button class="btn hold" id="clearBtn" type="button" aria-describedby="hint" hidden>
+    <span class="label">🗑️ Удерживайте, чтобы очистить</span>
+    <span class="fill" aria-hidden="true">🗑️ Удерживайте, чтобы очистить</span>
+  </button>
+  <button class="btn ghost" id="fillBtn" type="button" hidden>🍌 Насорить снова</button>
+  <p class="hint" id="hint">&nbsp;</p>
+  <div class="sr-only" aria-live="polite" id="live"></div>
+</main>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const stageWrap = $('#stageWrap'), stage = $('#stage'), tremble = $('#tremble'), can = $('#can');
+  const pile = $('#pile'), lid = $('#lid'), meta = $('#meta'), badge = $('#badge');
+  const clearBtn = $('#clearBtn'), fillBtn = $('#fillBtn'), hint = $('#hint');
+  const toast = $('#toast'), live = $('#live'), soundBtn = $('#soundBtn'), hideBtn = $('#hideBtn');
+
+  // Хост — приложение RecycleBinWidget (WebView2). Без него страница работает как демо.
+  const host = window.chrome?.webview ?? null;
+  const send = (msg) => host?.postMessage(msg);
+
+  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const PILE_X = 96, PILE_Y = 192, PILE_W = 128, PILE_H = 176, ITEM = 40, MAX_PILE = 10;
+  const HOLD_MS = 1000;
+  const HINT_FULL = 'Держите кнопку ~1 сек — защита от промаха';
+  const HINT_EMPTY = host ? 'Корзина пуста — можно отдыхать ✨' : 'Корзина сияет чистотой ✨';
+  const MB = 1024 * 1024, GB = MB * 1024;
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function hash(s) {
+    let h = 2166136261;
+    for (const ch of s) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+    return (h >>> 0) / 4294967295;
+  }
+
+  function fmt(b) {
+    if (b <= 0) return '0 Б';
+    if (b >= GB) return (b / GB).toFixed(1).replace('.', ',') + ' ГБ';
+    if (b >= MB) { const m = b / MB; return (m < 10 ? m.toFixed(1).replace('.', ',') : Math.round(m)) + ' МБ'; }
+    return Math.max(1, Math.round(b / 1024)) + ' КБ';
+  }
+  const newestFirst = (a, b) => (Date.parse(b.deleted) || 0) - (Date.parse(a.deleted) || 0);
+  function plural(n) {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return 'объект';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'объекта';
+    return 'объектов';
+  }
+
+  /* ---------- иконки по расширению ---------- */
+  const EXT_GROUPS = {
+    '🖼️': 'png jpg jpeg gif bmp webp heic tif tiff svg ico raw psd',
+    '🎬': 'mp4 mov avi mkv webm wmv m4v',
+    '🎵': 'mp3 wav flac ogg m4a aac wma',
+    '📦': 'zip rar 7z tar gz bz2 xz cab nupkg',
+    '📄': 'doc docx odt rtf',
+    '📊': 'xls xlsx ods csv',
+    '📽️': 'ppt pptx odp',
+    '🧾': 'pdf',
+    '🗒️': 'txt md log ini cfg',
+    '💾': 'exe msi msix appx bat cmd ps1',
+    '🧩': 'dll sys',
+    '⌨️': 'cs js ts py json xml html css java cpp c h go rs sql yml yaml sln csproj',
+    '💿': 'iso img vhd vhdx',
+    '🔗': 'lnk url',
+  };
+  const EXT_EMOJI = {};
+  for (const [emoji, list] of Object.entries(EXT_GROUPS)) for (const ext of list.split(' ')) EXT_EMOJI[ext] = emoji;
+  const emojiFor = (ext, folder) => folder ? '📁' : (EXT_EMOJI[ext] ?? '📃');
+  const fromHost = (d) => ({
+    id: d.id, n: d.name, size: d.size, folder: d.folder, deleted: d.deleted, from: d.from, e: emojiFor(d.ext, d.folder),
+  });
+  const Q = new URLSearchParams(location.search);
+
+  /* ---------- демо-мусор (когда открыто просто в браузере) ---------- */
+  const CATALOG = [
+    { e: '📄', n: 'отчёт_финал_v7_ТОЧНО_финал.docx', mb: [0.1, 4] },
+    { e: '🖼️', n: 'скриншот_2019-07-04.png', mb: [1, 9] },
+    { e: '🎵', n: 'демо_трек_(не слушать).mp3', mb: [3, 12] },
+    { e: '📦', n: 'backup_старый_очень.zip', mb: [200, 1400] },
+    { e: '🎬', n: 'кот_падает_с_дивана.mp4', mb: [80, 900] },
+    { e: '📊', n: 'бюджет_2019_v3.xlsx', mb: [0.2, 6] },
+    { e: '🧾', n: 'чек_за_пиццу.pdf', mb: [0.05, 1] },
+    { e: '🗒️', n: 'Новый текстовый документ (14).txt', mb: [0.001, 0.05] },
+    { e: '📁', n: 'node_modules', mb: [300, 2000] },
+    { e: '💾', n: 'setup_v1.0_final.exe', mb: [20, 150] },
+    { e: '🐱', n: 'котик.gif', mb: [2, 15] },
+    { e: '🍕', n: 'рецепт_пиццы.md', mb: [0.01, 0.2] },
+    { e: '😂', n: 'мемы_2017', mb: [50, 300] },
+    { e: '📼', n: 'запись_созвона.mov', mb: [100, 700] },
+  ];
+  const DEMO_FROM = ['Рабочий стол', 'Загрузки', 'Документы\\Старое', 'Изображения\\Скриншоты'];
+  function demoState(n) {
+    const list = [...CATALOG].sort(() => Math.random() - .5).slice(0, n).map((d) => ({
+      id: 'demo-' + Math.random().toString(36).slice(2), e: d.e, n: d.n, size: rand(d.mb[0], d.mb[1]) * MB,
+      from: DEMO_FROM[Math.floor(Math.random() * DEMO_FROM.length)],
+      deleted: new Date(Date.now() - rand(5, 60 * 24 * 20) * 60000).toISOString(),
+    }));
+    // ?gb=25 — посмотреть, как выглядит переполненная корзина
+    const gb = parseFloat(Q.get('gb'));
+    const bytes = gb > 0 ? gb * GB : list.reduce((s, d) => s + d.size, 0);
+    return { count: list.length, bytes, items: list };
+  }
+
+  /* ---------- звук ---------- */
+  let audio = null;
+  let soundOn = true;
+  try { soundOn = localStorage.getItem('sound') !== 'off'; } catch { /* нет хранилища */ }
+  function syncSoundBtn() {
+    soundBtn.textContent = soundOn ? '🔊' : '🔇';
+    soundBtn.setAttribute('aria-pressed', String(soundOn));
+  }
+  syncSoundBtn();
+  function tone(f1, f2, dur, type = 'sine', vol = .07, delay = 0) {
+    if (!soundOn) return;
+    try {
+      audio ??= new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+      const t = audio.currentTime + delay;
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f1, t);
+      o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+      o.connect(g).connect(audio.destination);
+      o.start(t); o.stop(t + dur + .02);
+    } catch { /* без звука — не страшно */ }
+  }
+  const sfx = {
+    pop: () => tone(rand(500, 700), rand(1100, 1500), .09, 'sine', .08),
+    lid: () => tone(220, 110, .12, 'triangle', .08),
+    drop: () => tone(rand(300, 380), rand(140, 180), .1, 'triangle', .07),
+    nope: () => tone(200, 140, .14, 'square', .025),
+    win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f * 1.01, .25, 'sine', .06, i * .08)),
+    restore: () => { tone(420, 880, .16, 'sine', .07); tone(660, 1320, .16, 'sine', .05, .09); },
+    burn: () => { tone(900, 90, .45, 'sawtooth', .025); tone(300, 60, .35, 'triangle', .05, .05); },
+  };
+  soundBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    // В виджете звук хранит приложение (его можно задать и в установщике), в браузере — localStorage.
+    if (host) send({ type: 'sound', on: soundOn });
+    else try { localStorage.setItem('sound', soundOn ? 'on' : 'off'); } catch { /* нет хранилища */ }
+    syncSoundBtn();
+  });
+
+  /* ---------- частицы ---------- */
+  const fx = $('#fx'), ctx = fx.getContext('2d');
+  let W = 320, H = 390;
+  function sizeCanvas() {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    W = stage.clientWidth; H = stage.clientHeight;
+    fx.width = W * dpr; fx.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const CONFETTI = ['#ff6b6b', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff', '#ff9f1c'];
+  let parts = [], looping = false;
+  function burst(x, y, { n = 18, speed = 4, up = 2, colors = CONFETTI, g = .16 } = {}) {
+    if (RM) return;
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, Math.PI * 2), s = rand(speed * .4, speed);
+      parts.push({
+        x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - up, g,
+        life: 1, decay: rand(.012, .024),
+        w: rand(4, 8), h: rand(2.5, 5), rot: rand(0, 6.28), vr: rand(-.3, .3),
+        c: colors[i % colors.length], round: Math.random() < .35,
+      });
+    }
+    if (!looping) { looping = true; requestAnimationFrame(loop); }
+  }
+  function loop() {
+    ctx.clearRect(0, 0, W, H);
+    parts = parts.filter((p) => p.life > 0);
+    for (const p of parts) {
+      p.vx *= .985; p.vy = p.vy * .985 + p.g;
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= p.decay;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.c;
+      if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.w / 2, 0, 7); ctx.fill(); }
+      else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.restore();
+    }
+    if (parts.length) requestAnimationFrame(loop);
+    else { looping = false; ctx.clearRect(0, 0, W, H); }
+  }
+
+  /* ---------- состояние ---------- */
+  let items = [];                       // то, что видно в корзине (не больше MAX_PILE)
+  let demoAll = [];                     // в демо — всё «содержимое корзины» (новые первыми), из него строится список
+  let total = { count: 0, bytes: 0 };   // настоящие итоги
+  let busy = false, holding = false, pendingState = null;
+  let shownCount = 0, shownBytes = 0, tweenRaf = 0, hintHold = 0;
+
+  function render() {
+    const c = shownCount;
+    meta.textContent = c ? `${c} ${plural(c)} · ${fmt(shownBytes)}` : 'Пусто — ни байта мусора';
+    badge.textContent = c > 999 ? '999+' : c;
+    badge.classList.toggle('zero', !c);
+  }
+  // Уровень горы мусора: логарифм, чтобы и 50 МБ было заметно, и 20 ГБ ещё помещались.
+  const STUFFED = 20 * GB, HEAP_MIN = 16 * MB;
+  function setHeap(bytes) {
+    const lvl = bytes <= 0 ? 0 : clamp(Math.log(bytes / HEAP_MIN) / Math.log(STUFFED / HEAP_MIN), .2, 1);
+    can.style.setProperty('--lvl', lvl.toFixed(3));
+    can.classList.toggle('is-stuffed', bytes >= STUFFED);
+  }
+  function updateMeta(count, bytes) {
+    setHeap(bytes);
+    shownCount = count;
+    const from = shownBytes, t0 = performance.now();
+    cancelAnimationFrame(tweenRaf);
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / 300);
+      shownBytes = from + (bytes - from) * (1 - (1 - k) ** 3);
+      render();
+      if (k < 1) tweenRaf = requestAnimationFrame(step);
+    };
+    tweenRaf = requestAnimationFrame(step);
+  }
+  function setMood() {
+    const full = total.count > 0;
+    can.classList.toggle('is-full', full);
+    can.classList.toggle('is-empty', !full);
+    clearBtn.hidden = !full;
+    fillBtn.hidden = full || !!host;
+    if (performance.now() < hintHold) return;   // свежую подсказку («куда восстановлено») не перетираем
+    const festive = document.documentElement.classList.contains('s-ny');
+    hint.textContent = !full ? (festive ? 'Чисто и празднично! 🎄' : HINT_EMPTY)
+      : total.bytes >= STUFFED ? 'Корзина трещит по швам — пора чистить 🥵'
+      : HINT_FULL;
+  }
+
+  /* ---------- раскладка мусора ---------- */
+  function slotAt(i, id) {
+    const row = Math.floor(i / 3), col = i % 3;
+    const x = clamp(col * 42 + (row % 2 ? 8 : 0) + (hash(id) - .5) * 8, 0, PILE_W - ITEM);
+    const y = PILE_H - ITEM - 4 - row * 34 + (hash(id + '*') - .5) * 6;
+    return { x, y, r: (hash(id + '#') - .5) * 56 };
+  }
+  function place(it, s) {
+    Object.assign(it, s);
+    if (!it.el) return;
+    it.el.style.left = s.x + 'px';
+    it.el.style.top = s.y + 'px';
+    it.el.style.setProperty('--r', s.r + 'deg');
+  }
+  function createEl(it) {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.textContent = it.e;
+    el.setAttribute('aria-label', it.n);
+    it.el = el;
+    place(it, it);
+    pile.appendChild(el);
+  }
+  function removeEl(it, animate) {
+    if (!animate || RM) { it.el.remove(); return; }
+    it.el.animate([{ opacity: 1 }, { opacity: 0, transform: `rotate(${it.r}deg) scale(.4)` }], { duration: 250, fill: 'forwards' })
+      .finished.then(() => it.el.remove());
+  }
+
+  async function syncPile(list, animate) {
+    const want = list.slice(0, MAX_PILE).reverse();   // список приходит «новые сначала», новые кладём наверх
+    const ids = new Set(want.map((d) => d.id));
+    for (const it of items) if (!ids.has(it.id)) removeEl(it, animate);
+    const old = new Map(items.map((it) => [it.id, it]));
+    const fresh = [];
+    items = want.map((d, i) => {
+      let it = old.get(d.id);
+      if (it) Object.assign(it, d);
+      else { it = { ...d }; fresh.push(it); }
+      place(it, slotAt(i, d.id));
+      return it;
+    });
+    if (!fresh.length) return;
+    if (!animate || RM) { fresh.forEach(createEl); return; }
+
+    lid.classList.add('open'); sfx.lid();
+    await wait(320);
+    await Promise.all(fresh.map((it, i) => { createEl(it); return dropIn(it, i * 130); }));
+    lid.classList.remove('open'); sfx.lid();
+    await wait(330);
+  }
+
+  async function applyState(st, animate = true) {
+    if (busy || holding) { pendingState = { st, animate }; return; }
+    if (!host) demoAll = [...st.items].sort(newestFirst);
+    busy = true;
+    hideTip();
+    closeMenu();
+    try {
+      const grew = st.count > total.count;
+      total = { count: st.count, bytes: st.bytes };
+      updateMeta(st.count, st.bytes);
+      if (grew) setMood();
+      await syncPile(st.items, animate && grew);
+      setMood();
+    } finally {
+      busy = false;
+    }
+    flushPending();
+    notifySettled();
+  }
+  // Сообщаем приложению, что анимации закончились: выглянувший виджет можно прятать обратно.
+  function notifySettled() {
+    if (!busy && !pendingState) send({ type: 'settled' });
+  }
+  function flushPending() {
+    if (!pendingState || busy || holding) return;
+    const { st, animate } = pendingState;
+    pendingState = null;
+    applyState(st, animate);
+  }
+
+  /* ---------- удержание кнопки ---------- */
+  let p = 0, holdRaf = 0;
+  function setP(v) {
+    p = v;
+    clearBtn.style.setProperty('--p', v);
+    if (v > 0 && !RM) {
+      const k = v * v;
+      tremble.style.transform = `translate(${rand(-3, 3) * k}px, ${rand(-2, 2) * k}px) rotate(${rand(-2, 2) * k}deg)`;
+    } else {
+      tremble.style.transform = '';
+    }
+  }
+  function startHold() {
+    if (busy || holding || total.count === 0) return;
+    holding = true;
+    can.classList.add('is-holding');
+    hint.textContent = 'Ещё чуть-чуть…';
+    let last = performance.now();
+    const tick = (now) => {
+      if (!holding) return;
+      setP(Math.min(1, p + (now - last) / HOLD_MS));
+      last = now;
+      if (p >= 1) {
+        holding = false;
+        can.classList.remove('is-holding');
+        clearTrash();
+        return;
+      }
+      holdRaf = requestAnimationFrame(tick);
+    };
+    holdRaf = requestAnimationFrame(tick);
+  }
+  function endHold() {
+    if (!holding) return;
+    holding = false;
+    cancelAnimationFrame(holdRaf);
+    can.classList.remove('is-holding');
+    hint.textContent = p > .15 ? 'Почти! Держите до конца 😉' : 'Нажмите и держите кнопку';
+    sfx.nope();
+    let last = performance.now();
+    const back = (now) => {
+      if (holding) return;
+      setP(Math.max(0, p - (now - last) / 250));
+      last = now;
+      if (p > 0) holdRaf = requestAnimationFrame(back);
+    };
+    holdRaf = requestAnimationFrame(back);
+    flushPending();
+  }
+  clearBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    clearBtn.setPointerCapture(e.pointerId);
+    startHold();
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => clearBtn.addEventListener(t, endHold));
+  clearBtn.addEventListener('keydown', (e) => {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); startHold(); }
+  });
+  clearBtn.addEventListener('keyup', (e) => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); endHold(); }
+  });
+  clearBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  /* ---------- очистка ---------- */
+  let emptyResolve = null;
+  let emptyLeft = null;   // сколько ещё осталось очистить: хост присылает, пока Windows очищает корзину
+  function requestEmpty() {
+    if (!host) {
+      // ?slow=8 — посмотреть, как выглядит долгая очистка большой корзины; большие демо-корзины чистятся чуть дольше
+      const ms = (parseFloat(Q.get('slow')) || (total.bytes >= 5 * GB ? 3 : 0)) * 1000;
+      return wait(ms).then(() => ({ ok: true }));
+    }
+    return new Promise((resolve) => { emptyResolve = resolve; send({ type: 'empty' }); });
+  }
+  function emptyProgress(count, bytes) {
+    emptyLeft = emptyLeft
+      ? { count: Math.min(emptyLeft.count, count), bytes: Math.min(emptyLeft.bytes, bytes) }
+      : { count, bytes };
+    updateMeta(emptyLeft.count, emptyLeft.bytes);
+  }
+
+  // Пока Windows очищает большую корзину, мусор продолжает вылетать: видно, что работа идёт, а не зависло.
+  const JUNK = ['📄', '🗒️', '📦', '🖼️', '🧾', '🎵', '📁', '🎬', '📊', '🍌'];
+  async function shakeOut(done) {
+    let finished = false;
+    done.then(() => { finished = true; });
+    can.classList.add('is-shaking');
+    const flying = [];
+    const t0 = performance.now();
+    for (let i = 0; !finished; i++) {
+      if (!RM) {
+        const id = 'junk-' + i;
+        const it = { id, e: JUNK[Math.floor(hash(id + t0) * JUNK.length)], ...slotAt(Math.floor(rand(0, 6)), id) };
+        createEl(it);
+        flying.push(flyOut(it));
+      }
+      // В демо хоста нет — «остаток» тает сам.
+      if (!host && emptyLeft) emptyProgress(Math.max(1, Math.floor(emptyLeft.count * .9)), emptyLeft.bytes * .9);
+      const left = emptyLeft?.bytes ?? 0;
+      hint.textContent = performance.now() - t0 > 1500 && left > 0
+        ? `Вытряхиваю… осталось ${fmt(left)} 🧹`
+        : 'Вытряхиваю остатки… 🧹';
+      await Promise.race([wait(RM ? 500 : 280), done]);
+    }
+    can.classList.remove('is-shaking');
+    await Promise.all(flying);
+  }
+
+  function flyOut(it) {
+    if (RM) {
+      return it.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' })
+        .finished.then(() => it.el.remove());
+    }
+    const cx = PILE_X + it.x + ITEM / 2, cy = PILE_Y + it.y + ITEM / 2;
+    const tx = clamp(160 + rand(-125, 125), 30, W - 30);
+    const ty = rand(30, 110);
+    const dx = tx - cx, dy = ty - cy, rise = (PILE_Y - 50) - cy;
+    const spin = rand(240, 420) * (Math.random() < .5 ? -1 : 1);
+    const dur = 760;
+    const anim = it.el.animate([
+      { transform: `translate(0, 0) rotate(${it.r}deg) scale(1)` },
+      { transform: `translate(${dx * .1}px, ${rise}px) rotate(${it.r + spin * .3}deg) scale(1.1)`, offset: .35 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(${it.r + spin * .9}deg) scale(1.3)`, offset: .82 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(${it.r + spin}deg) scale(0)` },
+    ], { duration: dur, easing: 'cubic-bezier(.45, 0, .35, 1)', fill: 'forwards' });
+    setTimeout(() => it.el.classList.add('flying'), dur * .3);
+    setTimeout(() => { burst(tx, ty); sfx.pop(); }, dur * .86);
+    return anim.finished.then(() => it.el.remove());
+  }
+
+  async function clearTrash() {
+    busy = true;
+    hideTip();
+    closeMenu();
+    closeList();
+    hideUndo();
+    clearBtn.disabled = true;
+    tremble.style.transform = '';
+    hint.textContent = 'Прощай, мусор! 👋';
+    const startCount = total.count, startBytes = total.bytes;
+    emptyLeft = { count: startCount, bytes: startBytes };
+    const emptied = requestEmpty();   // настоящая очистка идёт параллельно с анимацией
+    let finished = false;
+    emptied.then(() => { finished = true; });
+
+    if (!RM) {
+      await can.animate([
+        { transform: 'rotate(0)' }, { transform: 'rotate(-5deg)' }, { transform: 'rotate(5deg)' },
+        { transform: 'rotate(-3deg)' }, { transform: 'rotate(0)' },
+      ], { duration: 380, easing: 'ease-in-out' }).finished;
+    }
+    lid.classList.add('open'); sfx.lid();
+    await wait(RM ? 50 : 320);
+
+    // Счётчик уменьшается на вылетевший предмет, а не долей кучи: в куче только 10 самых новых,
+    // и на большой корзине он не должен показывать ноль, пока Windows ещё чистит остальное.
+    // Если Windows уже справилась, счётчик просто тает вместе с кучей.
+    const order = [...items].sort((a, b) => a.y - b.y);
+    let flown = 0;
+    await Promise.all(order.map((it, i) =>
+      wait(i * (RM ? 0 : 120))
+        .then(() => flyOut(it))
+        .then(() => {
+          flown++;
+          if (finished) {
+            const k = 1 - flown / order.length;
+            updateMeta(Math.round(startCount * k), startBytes * k);
+          } else {
+            // «Пусто» — только когда Windows ответит, что закончила.
+            emptyProgress(Math.max(1, emptyLeft.count - 1), Math.max(0, emptyLeft.bytes - (it.size || 0)));
+          }
+        })
+    ));
+    items = [];
+
+    if (!finished) await shakeOut(emptied);
+    const res = await emptied;
+    emptyLeft = null;
+
+    lid.classList.remove('open'); sfx.lid();
+    await wait(RM ? 50 : 330);
+
+    const hadFocus = document.activeElement === clearBtn;
+    clearBtn.disabled = false;
+    setP(0);
+
+    if (!res.ok) {
+      // Хост пришлёт настоящее состояние следом — мусор вернётся на место.
+      showToast('😕 Не получилось очистить');
+      live.textContent = 'Не получилось очистить корзину.';
+      busy = false;
+      setMood();
+      hint.textContent = res.error || 'Windows не дала очистить корзину';
+      flushPending();
+      return;
+    }
+
+    total = { count: 0, bytes: 0 };
+    demoAll = [];
+    updateMeta(0, 0);
+    setMood();
+    if (!RM) {
+      can.animate([
+        { transform: 'translateY(0) scale(1, 1)' },
+        { transform: 'translateY(0) scale(1.06, .92)', offset: .15 },
+        { transform: 'translateY(-24px) scale(.96, 1.05)', offset: .45 },
+        { transform: 'translateY(0) scale(1.05, .95)', offset: .75 },
+        { transform: 'translateY(0) scale(1, 1)' },
+      ], { duration: 650, easing: 'cubic-bezier(.3, .7, .4, 1)' });
+    }
+    for (let i = 0; i < 5; i++) {
+      setTimeout(() => burst(160 + rand(-40, 40), 170, { n: 26, speed: 6, up: 4 }), i * 110);
+    }
+    sfx.win();
+    showToast(`🎉 Освобождено ${fmt(startBytes)}`);
+    live.textContent = `Корзина очищена. Освобождено ${fmt(startBytes)}.`;
+    if (hadFocus) (fillBtn.hidden ? soundBtn : fillBtn).focus({ preventScroll: true });
+    busy = false;
+    flushPending();
+    notifySettled();
+  }
+
+  /* ---------- падение нового мусора ---------- */
+  function dropIn(it, delay = 0) {
+    if (RM) return Promise.resolve();
+    const sx = 160 - (PILE_X + it.x + ITEM / 2);
+    const sy = -(PILE_Y + it.y + ITEM + 10);
+    const dur = 720;
+    const anim = it.el.animate([
+      { transform: `translate(${sx}px, ${sy}px) rotate(${it.r - 150}deg) scale(.8)`, opacity: 0, easing: 'cubic-bezier(.55, 0, 1, .45)' },
+      { opacity: 1, offset: .12 },
+      { transform: `translate(0, 0) rotate(${it.r}deg) scale(1.08, .9)`, offset: .68, easing: 'ease-out' },
+      { transform: `translate(0, -12px) rotate(${it.r}deg) scale(.97, 1.03)`, offset: .82, easing: 'ease-in' },
+      { transform: `translate(0, 0) rotate(${it.r}deg) scale(1)`, opacity: 1 },
+    ], { duration: dur, delay, fill: 'backwards' });
+    setTimeout(() => {
+      sfx.drop();
+      burst(PILE_X + it.x + ITEM / 2, PILE_Y + it.y + ITEM, { n: 8, speed: 2, up: 1.5, g: .1, colors: ['#c8bfae', '#a99f8c', '#e0d8c8'] });
+    }, delay + dur * .68);
+    return anim.finished;
+  }
+
+  fillBtn.addEventListener('click', () => {
+    if (busy) return;
+    toast.classList.remove('show');
+    applyState(demoState(Math.floor(rand(6, 11))), true);
+  });
+
+  /* ---------- перетаскивание файлов в корзину ---------- */
+  // В виджете файлы уходят в настоящую корзину Windows: пути к ним хост получает вместе с объектами File.
+  const canRecycle = !host || typeof host.postMessageWithAdditionalObjects === 'function';
+  let dragDepth = 0, lidTimer = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  function setHungry(on) {
+    if (can.classList.contains('is-hungry') === on) return;
+    can.classList.toggle('is-hungry', on);
+    stageWrap.classList.toggle('drop-over', on);
+    sfx.lid();
+  }
+  function stopHungry() {
+    dragDepth = 0;
+    setHungry(false);
+    setMood();
+  }
+  addEventListener('dragenter', (e) => {
+    if (!hasFiles(e) || !canRecycle) return;
+    e.preventDefault();
+    if (dragDepth++ > 0 || busy || holding) return;
+    hideTip();
+    closeList();   // мусор падает в корзину — пусть будет видно
+    toast.classList.remove('show');
+    setHungry(true);
+    hint.textContent = 'Отпустите — и в корзину! 😋';
+  });
+  addEventListener('dragover', (e) => {
+    if (!hasFiles(e) || !canRecycle) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = busy || holding ? 'none' : 'move';
+  });
+  addEventListener('dragleave', (e) => {
+    if (!hasFiles(e) || !canRecycle || --dragDepth > 0) return;
+    stopHungry();
+  });
+  addEventListener('drop', (e) => {
+    e.preventDefault();   // иначе браузер попробует открыть файл
+    if (!canRecycle) return;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length || busy || holding) { stopHungry(); return; }
+    dragDepth = 0;
+    hint.textContent = `В корзину: ${files.length} ${plural(files.length)}…`;
+    if (host) host.postMessageWithAdditionalObjects({ type: 'recycle' }, files);
+    else recycled({ ok: true, count: files.length }, files);
+  });
+
+  // Ответ хоста: сколько файлов ушло в корзину. Сами файлы упадут в корзину со следующим состоянием.
+  function recycled(m, demoFiles) {
+    can.classList.remove('is-hungry');
+    stageWrap.classList.remove('drop-over');
+    if (!m.ok || !m.count) {
+      sfx.lid();
+      setMood();
+      if (!m.ok) showToast('😕 Не получилось удалить');
+      if (m.error) hint.textContent = m.error;
+      return;
+    }
+    // Крышка остаётся открытой: новый мусор сейчас прилетит. Если состояние задержится — закроем сами.
+    lid.classList.add('open');
+    clearTimeout(lidTimer);
+    lidTimer = setTimeout(() => { if (!busy) { lid.classList.remove('open'); sfx.lid(); } }, 1500);
+    if (demoFiles) {
+      const fresh = demoFiles.map((f) => {
+        const dot = f.name.lastIndexOf('.');
+        const ext = dot > 0 ? f.name.slice(dot + 1).toLowerCase() : '';
+        return { id: 'drop-' + Math.random().toString(36).slice(2), n: f.name, size: f.size, e: emojiFor(ext, false), deleted: new Date().toISOString(), from: 'Рабочий стол' };
+      });
+      applyState({
+        count: total.count + fresh.length,
+        bytes: total.bytes + fresh.reduce((s, f) => s + f.size, 0),
+        items: [...fresh.reverse(), ...demoAll],
+      }, true);
+      showUndo(fresh.map((f) => f.id));
+    } else {
+      showUndo(m.undo);
+    }
+  }
+
+  /* ---------- восстановление и удаление навсегда ---------- */
+  // Запрос к приложению с ответом: страница ждёт, какие объекты получилось обработать, и анимирует только их.
+  let nextRid = 0;
+  const replies = new Map();
+  function call(msg) {
+    if (!host) return wait(150).then(() => ({ ok: true, ids: msg.ids }));
+    return new Promise((resolve) => {
+      const rid = ++nextRid;
+      replies.set(rid, resolve);
+      send({ ...msg, rid });
+      setTimeout(() => {
+        if (replies.delete(rid)) resolve({ ok: false, ids: [], error: 'Приложение не ответило' });
+      }, 15000);
+    });
+  }
+
+  // Восстановленный мусор вылетает из корзины вверх и исчезает с искрами.
+  function liftOut(it) {
+    if (RM) return it.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }).finished.then(() => it.el.remove());
+    const cx = PILE_X + it.x + ITEM / 2, cy = PILE_Y + it.y + ITEM / 2;
+    const dx = 160 + rand(-30, 30) - cx, dy = 34 - cy;
+    const dur = 820;
+    const anim = it.el.animate([
+      { transform: `translate(0, 0) rotate(${it.r}deg) scale(1)` },
+      { transform: `translate(${dx * .25}px, ${PILE_Y - 46 - cy}px) rotate(0deg) scale(1.12)`, offset: .45 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.3)`, opacity: 1, offset: .78 },
+      { transform: `translate(${dx}px, ${dy - 18}px) rotate(0deg) scale(.5)`, opacity: 0 },
+    ], { duration: dur, easing: 'cubic-bezier(.3, .7, .4, 1)', fill: 'forwards' });
+    setTimeout(() => it.el.classList.add('flying'), dur * .35);
+    setTimeout(() => { burst(160 + rand(-30, 30), 30, { n: 14, speed: 3, up: 1, colors: ['#06d6a0', '#4cc9f0', '#ffd166'] }); sfx.restore(); }, dur * .74);
+    return anim.finished.then(() => it.el.remove());
+  }
+
+  // Удалённый навсегда мусор сгорает на месте.
+  function burnUp(it) {
+    if (RM) return it.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }).finished.then(() => it.el.remove());
+    const cx = PILE_X + it.x + ITEM / 2, cy = PILE_Y + it.y + ITEM / 2;
+    const anim = it.el.animate([
+      { transform: `rotate(${it.r}deg) scale(1)`, filter: 'none' },
+      { transform: `rotate(${it.r - 10}deg) scale(1.12)`, offset: .2 },
+      { transform: `rotate(${it.r + 10}deg) scale(1.05)`, filter: 'sepia(1) saturate(5) hue-rotate(-25deg)', offset: .45 },
+      { transform: `translateY(-10px) rotate(${it.r}deg) scale(0)`, filter: 'sepia(1) saturate(3) brightness(.25)', opacity: 0 },
+    ], { duration: 700, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => {
+      burst(cx, cy, { n: 24, speed: 3, up: 2.2, g: -.03, colors: ['#ff9f1c', '#ff6b35', '#ffd166', '#e5484d', '#7a7266'] });
+      sfx.burn();
+    }, 280);
+    return anim.finished.then(() => it.el.remove());
+  }
+
+  // Возвращает множество обработанных объектов или null, если сейчас занято другим действием.
+  // fromList — действие из списка: корзина за ним не видна, поэтому мусор убираем без анимации.
+  async function binAction(kind, ids, { undo = false, fromList = false } = {}) {
+    if (busy || holding || !ids.length) return null;
+    busy = true;
+    hideTip();
+    closeMenu();
+    if (undo) hideUndo();
+    hintHold = 0;   // подсказка прошлого действия больше не нужна: её заменит «Достаю…» / «Сжигаю…» и итог
+    hint.textContent = kind === 'restore' ? 'Достаю обратно…' : 'Сжигаю…';
+    const res = await call({ type: kind, ids });
+    const done = new Set(res.ids || []);
+    const gone = items.filter((it) => done.has(it.id));
+    if (fromList) {
+      gone.forEach((it) => it.el.remove());
+      if (done.size) (kind === 'restore' ? sfx.restore : sfx.burn)();
+    } else if (gone.length && kind === 'restore') {
+      lid.classList.add('open'); sfx.lid();
+      await wait(RM ? 0 : 300);
+      await Promise.all(gone.map((it, i) => wait(i * (RM ? 0 : 110)).then(() => liftOut(it))));
+      lid.classList.remove('open'); sfx.lid();
+      await wait(RM ? 0 : 300);
+    } else if (gone.length) {
+      await Promise.all(gone.map((it, i) => wait(i * (RM ? 0 : 90)).then(() => burnUp(it))));
+    }
+    items = items.filter((it) => !done.has(it.id));
+    if (!host && done.size) {   // в демо итоги считаем сами, в приложении их пришлёт хост
+      const bytes = demoAll.filter((d) => done.has(d.id)).reduce((s, d) => s + (d.size || 0), 0);
+      total = { count: Math.max(0, total.count - done.size), bytes: Math.max(0, total.bytes - bytes) };
+      updateMeta(total.count, total.bytes);
+      // Освободившееся место в куче занимают объекты постарше — как в приложении после ответа хоста.
+      pendingState = { st: { ...total, items: demoAll.filter((d) => !done.has(d.id)) }, animate: false };
+    }
+    busy = false;
+    setMood();
+
+    const one = done.size === 1 ? (gone[0] ?? listItems.find((it) => done.has(it.id))) : null;
+    if (!done.size) {
+      showToast('😕 Не получилось');
+      if (res.error) hint.textContent = res.error;
+    } else if (kind === 'restore') {
+      showToast(undo ? '↩️ Вернул на место' : '↩️ Восстановлено');
+      hint.textContent = one ? `${one.n} → ${one.from || 'на прежнее место'}` : `Восстановлено: ${done.size} ${plural(done.size)}`;
+      hintHold = performance.now() + 3500;
+      live.textContent = `Восстановлено: ${done.size} ${plural(done.size)}.`;
+    } else {
+      showToast('🔥 Удалено навсегда');
+      if (one) { hint.textContent = `${one.n} — удалён навсегда`; hintHold = performance.now() + 3000; }
+      live.textContent = 'Удалено навсегда.';
+    }
+    flushPending();
+    notifySettled();
+    return done;
+  }
+
+  /* ---------- «Вернуть» после броска ---------- */
+  const undoBtn = $('#undoBtn'), UNDO_MS = 8000;
+  let undoIds = [], undoTimer = 0;
+  function showUndo(ids) {
+    if (!ids?.length) return;
+    undoIds = ids;
+    undoBtn.querySelector('.t').textContent = ids.length > 1 ? `Вернуть (${ids.length})` : 'Вернуть';
+    undoBtn.hidden = true;
+    void undoBtn.offsetWidth;   // перезапуск полоски-таймера
+    undoBtn.style.setProperty('--undo-ms', UNDO_MS + 'ms');
+    undoBtn.hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, UNDO_MS);
+  }
+  function hideUndo() {
+    clearTimeout(undoTimer);
+    undoIds = [];
+    undoBtn.hidden = true;
+  }
+  function doUndo() {
+    if (undoIds.length && !busy && !holding) binAction('restore', undoIds, { undo: true });
+  }
+  undoBtn.addEventListener('click', doUndo);
+
+  /* ---------- меню мусора ---------- */
+  const menu = $('#menu'), menuHead = menu.querySelector('.menu-head');
+  const purgeBtn = menu.querySelector('[data-act="purge"]'), PURGE_TEXT = purgeBtn.textContent;
+  menu.querySelector('[data-act="reveal"]').hidden = !host;   // в демо открывать нечего
+  let menuFor = null, purgeTimer = 0;
+  function disarmPurge() {
+    clearTimeout(purgeTimer);
+    purgeTimer = 0;
+    purgeBtn.classList.remove('armed');
+    purgeBtn.textContent = PURGE_TEXT;
+  }
+  function openMenu(it) {
+    hideTip();
+    disarmPurge();
+    menuFor = it;
+    menuHead.textContent = `${it.e} ${it.n}`;
+    menu.hidden = false;
+    // Над предметом, как подсказка: под ним меню не влезло бы в окно виджета.
+    const wrap = stageWrap.getBoundingClientRect(), r = it.el.getBoundingClientRect();
+    const cx = r.left + r.width / 2 - wrap.left;
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    const left = clamp(cx - w / 2, 4, Math.max(4, wrap.width - w - 4));
+    menu.style.left = left + 'px';
+    menu.style.top = Math.max(4, r.top - wrap.top - h - 8) + 'px';
+    menu.style.setProperty('--ax', (cx - left) + 'px');
+    menu.querySelector('button').focus({ preventScroll: true });
+  }
+  function closeMenu() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menuFor = null;
+    disarmPurge();
+  }
+  menu.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    const it = menuFor;
+    if (!b || !it) return;
+    const act = b.dataset.act;
+    if (act === 'restore') binAction('restore', [it.id]);
+    else if (act === 'reveal') { closeMenu(); send({ type: 'reveal', id: it.id }); }
+    else if (act === 'purge') {
+      // Безвозвратно — только со второго нажатия.
+      if (!purgeTimer) {
+        purgeBtn.classList.add('armed');
+        purgeBtn.textContent = '🔥 Точно? Нажмите ещё раз';
+        purgeTimer = setTimeout(disarmPurge, 3000);
+        sfx.nope();
+        return;
+      }
+      binAction('purge', [it.id]);
+    }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.hidden && !e.target.closest?.('.menu, .item')) closeMenu();
+  }, true);
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      closeMenu();
+      e.stopImmediatePropagation();   // иначе Escape ещё и спрячет виджет
+    } else if (e.key === 'Escape' && !list.hidden) {
+      if (e.target === listFind && listFind.value) { listFind.value = ''; renderList(); }
+      else closeList();
+      e.stopImmediatePropagation();
+    } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && undoIds.length) {
+      e.preventDefault();
+      doUndo();
+    }
+  });
+
+  /* ---------- список всего содержимого: открывается по клику на счётчик ---------- */
+  const list = $('#list'), listBody = list.querySelector('.list-body'), listSum = list.querySelector('.list-sum');
+  const listFind = list.querySelector('.list-find'), listFoot = list.querySelector('.list-foot');
+  const listToggles = [badge, meta];
+  let listItems = [], listTotal = 0, listBytes = 0, listSort = 'new', listToken = 0, armedBtn = null, armTimer = 0;
+
+  async function fetchList() {
+    if (!host) return { ok: true, total: demoAll.length, bytes: total.bytes, items: demoAll };
+    const res = await call({ type: 'list' });
+    return { ...res, items: (res.items || []).map(fromHost) };
+  }
+  function openList() {
+    hideTip();
+    closeMenu();
+    list.hidden = false;
+    listToggles.forEach((b) => b.setAttribute('aria-expanded', 'true'));
+    listFind.value = '';
+    listBody.replaceChildren();
+    listFoot.hidden = true;
+    listSum.textContent = 'Заглядываю…';
+    listFind.focus({ preventScroll: true });
+    loadList();
+  }
+  function closeList() {
+    if (list.hidden) return;
+    listToken++;   // ответ на запрос, отправленный до закрытия, уже не нужен
+    disarmRow();
+    list.hidden = true;
+    listToggles.forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    listItems = [];
+  }
+  async function loadList() {
+    const token = ++listToken;
+    const res = await fetchList();
+    if (token !== listToken || list.hidden) return;
+    if (!res.ok) {
+      listSum.textContent = '';
+      listBody.replaceChildren(emptyNote(res.error || 'Не получилось прочитать корзину'));
+      return;
+    }
+    listItems = [...res.items].sort(newestFirst);
+    listTotal = res.total ?? listItems.length;
+    listBytes = res.bytes ?? total.bytes;
+    renderList();
+  }
+  function emptyNote(text) {
+    const li = document.createElement('li');
+    li.className = 'list-empty';
+    li.textContent = text;
+    return li;
+  }
+  function renderSum() {
+    listSum.textContent = listTotal ? `${listTotal} ${plural(listTotal)} · ${fmt(listBytes)}` : '';
+    const cut = listTotal - listItems.length;
+    listFoot.hidden = !host && cut <= 0;
+    listFoot.querySelector('span').textContent = cut > 0 ? `Показаны ${listItems.length} самых новых, ещё ${cut} — в Проводнике` : '';
+    listFoot.querySelector('button').hidden = !host;
+  }
+  function renderList() {
+    disarmRow();
+    const q = listFind.value.trim().toLocaleLowerCase('ru');
+    const shown = q
+      ? listItems.filter((it) => it.n.toLocaleLowerCase('ru').includes(q) || (it.from || '').toLocaleLowerCase('ru').includes(q))
+      : [...listItems];
+    if (listSort === 'big') shown.sort((a, b) => (b.size || 0) - (a.size || 0));
+    listBody.replaceChildren(...shown.map(rowEl));
+    if (!shown.length) listBody.append(emptyNote(q ? 'Ничего не нашлось 🔍' : 'Корзина пуста ✨'));
+    renderSum();
+  }
+  function rowEl(it) {
+    const li = document.createElement('li');
+    li.className = 'row';
+    li.innerHTML = '<span class="e" aria-hidden="true"></span><div class="t"><div class="nm"></div><div class="sub"></div></div>'
+      + '<div class="acts"><button type="button" data-act="restore" title="Восстановить" aria-label="Восстановить">↩️</button>'
+      + (host ? '<button type="button" data-act="reveal" title="Открыть папку, откуда удалён" aria-label="Открыть папку">📂</button>' : '')
+      + '<button type="button" data-act="purge" title="Удалить навсегда" aria-label="Удалить навсегда">🔥</button></div>';
+    li.querySelector('.e').textContent = it.e;
+    const nm = li.querySelector('.nm');
+    nm.textContent = it.n;
+    nm.title = it.n;
+    const when = ago(it.deleted);
+    li.querySelector('.sub').textContent = [it.folder ? 'папка' : fmt(it.size), when, it.from && '📂 ' + it.from].filter(Boolean).join(' · ');
+    li.item = it;
+    return li;
+  }
+  function disarmRow() {
+    clearTimeout(armTimer);
+    if (!armedBtn) return;
+    armedBtn.classList.remove('armed');
+    armedBtn.textContent = '🔥';
+    armedBtn.setAttribute('aria-label', 'Удалить навсегда');
+    armedBtn = null;
+  }
+  // Строка уезжает: восстановленная — вправо, сожжённая — тлеет и схлопывается.
+  async function removeRow(li, kind) {
+    if (!RM) {
+      await li.animate(kind === 'restore'
+        ? [{ transform: 'none', opacity: 1 }, { transform: 'translateX(60px)', opacity: 0 }]
+        : [{ filter: 'none', opacity: 1 }, { filter: 'sepia(1) saturate(4) hue-rotate(-25deg)', opacity: .8, offset: .4 }, { filter: 'sepia(1) brightness(.3)', transform: 'scale(.9)', opacity: 0 }],
+      { duration: 320, easing: 'ease-in', fill: 'forwards' }).finished;
+      await li.animate([{ height: li.offsetHeight + 'px' }, { height: '0px', paddingTop: '0px', paddingBottom: '0px' }],
+        { duration: 180, easing: 'ease-in' }).finished;
+    }
+    li.remove();
+  }
+  listBody.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'), li = b?.closest('.row');
+    if (!li || li.classList.contains('going')) return;
+    const it = li.item, act = b.dataset.act;
+    if (act === 'reveal') { send({ type: 'reveal', id: it.id }); return; }
+    if (act === 'purge' && armedBtn !== b) {
+      // Безвозвратно — только со второго нажатия, как в меню мусора.
+      disarmRow();
+      armedBtn = b;
+      b.classList.add('armed');
+      b.textContent = 'Точно?';
+      b.setAttribute('aria-label', 'Точно удалить навсегда? Нажмите ещё раз');
+      armTimer = setTimeout(disarmRow, 3000);
+      sfx.nope();
+      return;
+    }
+    disarmRow();
+    li.classList.add('going');
+    const done = await binAction(act, [it.id], { fromList: true });
+    if (!done?.has(it.id)) {
+      li.classList.remove('going');
+      if (!done) sfx.nope();   // занято другим действием — пусть нажмут ещё раз
+      return;
+    }
+    listItems = listItems.filter((x) => x !== it);
+    listTotal = Math.max(0, listTotal - 1);
+    listBytes = Math.max(0, listBytes - (it.size || 0));
+    await removeRow(li, act);
+    if (!listBody.querySelector('.row')) renderList();
+    else renderSum();
+  });
+  listFind.addEventListener('input', renderList);
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.act === 'close') closeList();
+    else if (b.dataset.act === 'open-bin') send({ type: 'open-bin' });
+    else if (b.dataset.sort && b.dataset.sort !== listSort) {
+      listSort = b.dataset.sort;
+      list.querySelectorAll('[data-sort]').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+      renderList();
+      listBody.scrollTop = 0;
+    }
+  });
+  listToggles.forEach((b) => b.addEventListener('click', () => (list.hidden ? openList() : closeList())));
+
+  /* ---------- клик по мусору: подпрыгивает и открывает меню ---------- */
+  function onItemClick(e) {
+    const el = e.target.closest('.item');
+    if (!el) return;
+    e.preventDefault();
+    if (busy) return;
+    const it = items.find((i) => i.el === el);
+    if (!it) return;
+    if (menuFor === it) { closeMenu(); return; }
+    sfx.drop();
+    if (!RM) {
+      el.animate([
+        { transform: `rotate(${it.r}deg)` },
+        { transform: `translateY(-14px) rotate(${it.r + 20}deg) scale(1.15)` },
+        { transform: `rotate(${it.r}deg)` },
+      ], { duration: 380, easing: 'ease-out' });
+    }
+    openMenu(it);
+  }
+  pile.addEventListener('click', onItemClick);
+  pile.addEventListener('contextmenu', onItemClick);
+
+  /* ---------- подсказка при наведении ---------- */
+  const tip = $('#tip'), tipName = tip.querySelector('.n'), tipSub = tip.querySelector('.s'), tipFrom = tip.querySelector('.f');
+  const rtf = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
+  let tipFor = null;
+  function ago(iso) {
+    if (!iso) return '';
+    const sec = (new Date(iso) - Date.now()) / 1000;
+    if (Number.isNaN(sec)) return '';
+    const abs = Math.abs(sec);
+    if (abs < 60) return 'только что';
+    if (abs < 3600) return rtf.format(Math.round(sec / 60), 'minute');
+    if (abs < 86400) return rtf.format(Math.round(sec / 3600), 'hour');
+    if (abs < 86400 * 30) return rtf.format(Math.round(sec / 86400), 'day');
+    if (abs < 86400 * 365) return rtf.format(Math.round(sec / 86400 / 30), 'month');
+    return rtf.format(Math.round(sec / 86400 / 365), 'year');
+  }
+  function showTip(it) {
+    tipFor = it;
+    tipName.textContent = it.n;
+    const when = ago(it.deleted);
+    tipSub.textContent = [it.folder ? 'папка' : fmt(it.size), when && `удалён ${when}`].filter(Boolean).join(' · ');
+    tipFrom.textContent = it.from ? `📂 ${it.from}` : '';
+    const wrap = stageWrap.getBoundingClientRect(), r = it.el.getBoundingClientRect();
+    const cx = r.left + r.width / 2 - wrap.left;
+    const w = tip.offsetWidth;
+    const left = clamp(cx - w / 2, 4, Math.max(4, wrap.width - w - 4));
+    tip.style.left = left + 'px';
+    tip.style.top = (r.top - wrap.top) + 'px';
+    tip.style.setProperty('--ax', (cx - left) + 'px');
+    tip.classList.add('show');
+  }
+  function hideTip() {
+    tipFor = null;
+    tip.classList.remove('show');
+  }
+  pile.addEventListener('mouseover', (e) => {
+    const el = e.target.closest('.item');
+    const it = el && !busy && menu.hidden ? items.find((i) => i.el === el) : null;
+    if (it && it !== tipFor) showTip(it);
+  });
+  pile.addEventListener('mouseout', (e) => {
+    const from = e.target.closest('.item');
+    if (from && !from.contains(e.relatedTarget)) hideTip();
+  });
+
+  let toastTimer = 0;
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+  }
+
+  /* ---------- сезонное оформление ---------- */
+  const weather = $('#weather');
+  let seasonKey = '';
+  function seasonOf(d) {
+    const m = d.getMonth() + 1, day = d.getDate();
+    if (m === 12 || m <= 2) return { s: 'winter', ny: (m === 12 && day >= 15) || (m === 1 && day <= 10) };
+    if (m <= 5) return { s: 'spring' };
+    if (m <= 8) return { s: 'summer' };
+    return { s: 'autumn' };
+  }
+  function applySeason(on) {
+    // ?season=winter|ny|spring|summer|autumn|off — посмотреть оформление в демо
+    const forced = Q.get('season');
+    const cur = !on || forced === 'off' ? null
+      : forced ? { s: forced === 'ny' ? 'winter' : forced, ny: forced === 'ny' }
+      : seasonOf(new Date());
+    const key = cur ? cur.s + (cur.ny ? '+ny' : '') : '';
+    if (key === seasonKey) return;
+    seasonKey = key;
+
+    const root = document.documentElement;
+    ['winter', 'ny', 'spring', 'summer', 'autumn'].forEach((s) => root.classList.remove('s-' + s));
+    weather.replaceChildren();
+    if (cur) {
+      root.classList.add('s-' + cur.s);
+      if (cur.ny) root.classList.add('s-ny');
+    }
+    if (!busy && !holding) setMood();
+
+    // Снег, листья и лепестки — CSS-анимации: их считает компоновщик, процессор почти не тратится.
+    const kind = cur && !RM ? { winter: 'flake', autumn: 'leaf', spring: 'petal' }[cur.s] : null;
+    if (!kind) return;
+    const n = kind === 'flake' ? 22 : 5;
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement('i');
+      const d = kind === 'flake' ? rand(7, 13) : rand(10, 16);
+      el.className = kind === 'flake' ? 'flake' : 'leaf emoji';
+      if (kind === 'leaf') el.textContent = Math.random() < .5 ? '🍂' : '🍁';
+      if (kind === 'petal') el.textContent = '🌸';
+      el.style.cssText = `--x:${rand(0, 306).toFixed(0)}px; --d:${d.toFixed(1)}s; --delay:${(-rand(0, d)).toFixed(1)}s;`
+        + ` --sway:${rand(-24, 24).toFixed(0)}px; --s:${(kind === 'flake' ? rand(3, 6.5) : rand(12, 17)).toFixed(1)}px; --o:${rand(.5, .95).toFixed(2)}`;
+      weather.appendChild(el);
+    }
+  }
+
+  /* ---------- масштаб под ширину ---------- */
+  function fit() {
+    const s = Math.min(1, stageWrap.clientWidth / 320);
+    stage.style.transform = `translateX(-50%) scale(${s})`;
+    stageWrap.style.height = 390 * s + 'px';
+  }
+  addEventListener('resize', fit);
+
+  /* ---------- связь с приложением ---------- */
+  if (host) {
+    let first = true;
+    host.addEventListener('message', (e) => {
+      const m = e.data;
+      if (!m) return;
+      if (m.type === 'state') {
+        applyState({ count: m.count, bytes: m.bytes, items: (m.items || []).map(fromHost) }, !first);
+        first = false;
+        // Корзина изменилась не из списка (удалили что-то в Проводнике) — перечитываем открытый список.
+        if (!list.hidden && m.count !== listTotal) loadList();
+        else if (!list.hidden) { listBytes = m.bytes; renderSum(); }
+      } else if (m.type === 'config') {
+        soundOn = m.sound !== false;
+        syncSoundBtn();
+        applySeason(m.seasonal !== false);
+      } else if (m.type === 'reply') {
+        replies.get(m.rid)?.(m);
+        replies.delete(m.rid);
+      } else if (m.type === 'emptying') {
+        if (emptyLeft) emptyProgress(m.count, m.bytes);
+      } else if (m.type === 'emptied') {
+        emptyResolve?.(m);
+        emptyResolve = null;
+      } else if (m.type === 'recycled') {
+        recycled(m);
+      }
+    });
+
+    // Перетаскивание окна: тянуть можно за любое место, кроме кнопок и мусора.
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, input, .item, .menu, .list')) return;
+      send({ type: 'drag-start' });
+    });
+    stage.addEventListener('dblclick', () => send({ type: 'open-bin' }));
+    hideBtn.addEventListener('click', () => send({ type: 'hide' }));
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') send({ type: 'hide' }); });
+
+    const card = $('.card');
+    new ResizeObserver(() => send({ type: 'size', h: Math.ceil(card.getBoundingClientRect().height) })).observe(card);
+  }
+
+  /* ---------- старт ---------- */
+  fit();
+  sizeCanvas();
+  if (host) {
+    meta.textContent = 'Заглядываю в корзину…';
+    send({ type: 'ready' });
+  } else {
+    applySeason(true);
+    applyState(demoState(9), false);
+  }
+})();
+</script>
+</body>
+</html>

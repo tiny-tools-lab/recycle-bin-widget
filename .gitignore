@@ -1,0 +1,12 @@
+# Сборка .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Установщик: публикация и готовые .exe (их выкладываем в GitHub Releases, а не в историю)
+installer/publish/
+installer/Output/
+
+# Локальные настройки Claude Code
+.claude/
