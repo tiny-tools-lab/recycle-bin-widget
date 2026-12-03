@@ -63,3 +63,7 @@ dotnet run --project RecycleBinWidget
 - `?slow=8` — очистка, которая идёт 8 секунд.
 
 Тихая установка — в комментарии в начале `installer/RecycleBinWidget.iss`.
+
+## Лицензия
+
+[MIT](LICENSE) © 2026 Andrey Topchu
