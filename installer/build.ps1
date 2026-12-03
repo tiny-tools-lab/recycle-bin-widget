@@ -16,6 +16,14 @@ if (-not (Test-Path (Join-Path $PSScriptRoot 'assets\icon.ico'))) {
     & (Join-Path $PSScriptRoot 'make-icon.ps1')
 }
 
+# Версию даёт git-тег vX.Y.Z (см. RecycleBinWidget.csproj). Релиз собираем ровно с тега, иначе предупреждаем.
+$tag = git -C $root describe --tags --exact-match --match 'v[0-9]*' 2>$null
+if (-not $tag) {
+    Write-Warning 'На текущем коммите нет тега vX.Y.Z: установщик получит номер последнего тега. Для релиза сначала: git tag vX.Y.Z'
+} elseif (git -C $root status --porcelain) {
+    Write-Warning "Есть незакоммиченные изменения: они попадут в сборку $tag, но не в тег."
+}
+
 Remove-Item $publish -Recurse -Force -ErrorAction SilentlyContinue
 dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish -p:DebugType=none
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE" }

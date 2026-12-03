@@ -11,7 +11,10 @@
     <AssemblyName>RecycleBinWidget</AssemblyName>
     <Product>Виджет корзины</Product>
     <Description>Анимированный виджет корзины Windows</Description>
-    <Version>1.3.0</Version>
+    <!-- Номер версии руками не пишем: его даёт последний git-тег vX.Y.Z (цель VersionFromGitTag ниже). -->
+    <Version>0.0.0</Version>
+    <!-- Без «+хэш коммита» в версии продукта: версия — только номер из тега. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Copyright>© 2026 Andrey Topchu, MIT License</Copyright>
     <ApplicationIcon>..\installer\assets\icon.ico</ApplicationIcon>
     <!-- Из локализованных ресурсов WinForms/WebView2 берём только русские: меньше файлов в установщике. -->
@@ -28,5 +31,31 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
+
+  <!-- Версия из самого большого git-тега вида v1.2.3, который есть в истории текущего коммита.
+       Без git или без тегов сборка всё равно пройдёт, но с версией 0.0.0. -->
+  <Target Name="VersionFromGitTag" BeforeTargets="GetAssemblyVersion">
+    <Exec Command="git tag --merged HEAD --sort=-v:refname --list &quot;v[0-9]*&quot;" WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" EchoOff="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_GitTag" />
+      <Output TaskParameter="ExitCode" PropertyName="GitVersionExitCode" />
+    </Exec>
+    <ItemGroup>
+      <!-- Только релизные теги: v1.2.3, без хвостов вроде -test. Git уже отсортировал их от большего к меньшему. -->
+      <_GitReleaseTag Include="@(_GitTag)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '^v\d+\.\d+\.\d+$'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_GitReleaseTags>@(_GitReleaseTag)</_GitReleaseTags>
+      <GitVersionTag>$(_GitReleaseTags.Split(';')[0])</GitVersionTag>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(GitVersionExitCode)' == '0' and '$(GitVersionTag)' != ''">
+      <Version>$(GitVersionTag.Substring(1))</Version>
+      <AssemblyVersion>$(Version)</AssemblyVersion>
+      <FileVersion>$(Version)</FileVersion>
+      <InformationalVersion>$(Version)</InformationalVersion>
+    </PropertyGroup>
+    <Warning Condition="'$(Version)' == '0.0.0'" Text="Не найден git-тег вида v1.2.3 — версия сборки 0.0.0." />
+  </Target>
 
 </Project>

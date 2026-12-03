@@ -52,7 +52,15 @@ dotnet run --project RecycleBinWidget
 .\installer\build.ps1
 ```
 
-Версия берётся из `<Version>` в `RecycleBinWidget/RecycleBinWidget.csproj`.
+Версия берётся из последнего git-тега вида `v1.2.3`, в коде её писать не нужно. Новая версия:
+
+```powershell
+git tag v1.4.0
+.\installer\build.ps1     # → RecycleBinWidget-Setup-1.4.0.exe
+git push origin v1.4.0
+```
+
+Без git или без тегов проект тоже собирается, но с версией 0.0.0.
 
 ### Демо в браузере
 
